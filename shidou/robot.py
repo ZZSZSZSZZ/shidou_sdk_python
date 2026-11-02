@@ -47,12 +47,13 @@ class ShidouError(RuntimeError):
 class ControlMode(enum.IntEnum):
     """Control modes, each with an FSM state of the same name.
 
-    A mode is entered with set_mode() from ENABLED or another mode state;
-    STOP leaves only through enable(). enable(mode) is the enable edge with a
-    mode token attached - the robot does not read that field, so it lands in
-    ENABLED as well. Every state accepts only its own mode's targets: MIT
-    targets in MIT, CSP targets in CSP, position targets in PP. Sending a
-    target never switches the mode.
+    A mode state is entered with set_mode(), which the robot queues until the
+    current motion settles; it works from ENABLED or another mode state, and
+    from STOP only after enable(). enable(mode) does not switch the mode: it
+    lands in ENABLED with that law holding in place, so a following
+    set_mode(mode) only changes state. Every state accepts only its own mode's
+    targets: MIT targets in MIT, CSP targets in CSP, position targets in PP.
+    Sending a target never switches the mode.
     """
 
     MIT = 0
@@ -330,16 +331,20 @@ class Robot:
             raise ShidouError(self.last_error())
 
     def enable(self, mode=None, timeout_ms=-1):
-        """Handshake to ENABLED (damping hold).
+        """Handshake to ENABLED; `mode` chooses the law it holds with.
 
-        The damping hold never enters a mode state: reaching MIT, CSP or PP
-        takes set_mode(). While a mode is still moving the robot answers
-        rejected_moving and the SDK resends until the timeout.
-
-        mode attaches a mode token to the enable request. The robot does not
-        read that field (its receipt says the mode was ignored), so this
-        lands in ENABLED as well; it is the same edge, not a mode switch.
-        timeout_ms < 0 uses the SDK default (5 s).
+        The robot enables the arm and lands it in ENABLED; this is also how
+        STOP is left. Without `mode`, ENABLED holds with the law the family
+        auto-detects (LingZu mit, EYOU csp, anything else pp); with `mode`, it
+        holds in place with that law - mit damps velocity, csp/pp leave the
+        drives' position loop holding at the measured position. No target is
+        accepted in ENABLED, and entering a mode state is still set_mode()'s
+        job; enable(mode) followed by set_mode(mode) only changes state. The
+        token is gated like set_mode's: a law this arm cannot run raises
+        ShidouError with the robot's unsupported_mode receipt. While a mode
+        state is still moving, an enable is answered rejected_moving and the
+        SDK resends until the timeout. timeout_ms < 0 uses the SDK default
+        (5 s).
         """
         if mode is None:
             rc = self._call(lib.shidou_enable, timeout_ms)
@@ -371,13 +376,16 @@ class Robot:
     # -- target streams ----------------------------------------------------
 
     def send_mit(self, motor_ids, positions, velocities=None, torques=None,
-                 kps=None, kds=None):
+                 kps=None, kds=None, sequence=0):
         """Streams one MIT (impedance) target; True when it was published.
 
         positions is required; the other arrays are optional and, when given,
-        must have the same length as motor_ids.
+        must have the same length as motor_ids. sequence 0 lets the SDK
+        number the frame; a non-zero value is sent as given and must advance
+        every frame (the robot drops frames that do not).
         """
         target = _abi.new(_abi.ShidouMitTarget)
+        target.sequence = sequence
         ids, target.motor_ids_len = _abi.array(motor_ids, ctypes.c_uint32)
         target.motor_ids = ids
         values, target.positions_len = _abi.array(positions, ctypes.c_double)
@@ -392,9 +400,14 @@ class Robot:
         target.kds = extra
         return self._call(lib.shidou_send_mit, ctypes.byref(target)) == 0
 
-    def send_csp(self, motor_ids, positions, velocities=None, torques=None):
-        """Streams one CSP target; True when it was published."""
+    def send_csp(self, motor_ids, positions, velocities=None, torques=None,
+                 sequence=0):
+        """Streams one CSP target; True when it was published.
+
+        sequence works as in send_mit.
+        """
         target = _abi.new(_abi.ShidouCspTarget)
+        target.sequence = sequence
         ids, target.motor_ids_len = _abi.array(motor_ids, ctypes.c_uint32)
         target.motor_ids = ids
         values, target.positions_len = _abi.array(positions, ctypes.c_double)
@@ -406,9 +419,13 @@ class Robot:
         return self._call(lib.shidou_send_csp, ctypes.byref(target)) == 0
 
     def send_position(self, motor_ids, positions, velocities=None, torques=None,
-                      accelerations=None):
-        """Streams one Profile Position target; True when it was published."""
+                      accelerations=None, sequence=0):
+        """Streams one Profile Position target; True when it was published.
+
+        sequence works as in send_mit.
+        """
         target = _abi.new(_abi.ShidouPositionTarget)
+        target.sequence = sequence
         ids, target.motor_ids_len = _abi.array(motor_ids, ctypes.c_uint32)
         target.motor_ids = ids
         values, target.positions_len = _abi.array(positions, ctypes.c_double)

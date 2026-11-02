@@ -1,9 +1,10 @@
 # MIT 关节示例：每条臂的末端电机从当前位置走一个来回（+0.3 rad 再回原位），
 # 100 Hz 下发 MIT 目标（位置 + 速度前馈 + 刚度/阻尼）。
-# MIT 目标只在 FSM 处于 MIT 态时被接受，模式由 set_mode(MIT) 切换；灵足臂支持
+# MIT 目标只在 FSM 处于 MIT 态时被接受，模式由 set_mode(MIT) 进入；灵足臂支持
 # MIT，EYOU 臂请用 pp_control。
 #
-# 流程：查询状态与臂型 → 进入 MIT → 逐电机扫动 → 切回 ENABLED。
+# 流程：查询状态与臂型 → enable(MIT) → set_mode(MIT) → 逐电机扫动 → enable(MIT)
+# 回 ENABLED。
 #
 # 用法：mit_control.py [<ip>:<port>] [namespace]
 
@@ -107,20 +108,23 @@ def sweep_joints(robot):
     if has_right:
         motors.append(right_dof + 7)
 
-    # STOP 下 set_mode 回 busy，先使能。
-    if state.fsm_state == "STOP":
-        robot.enable()
-    # 切到 MIT：机器人先停驱动再重新使能，期间短暂失力。
+    # 先使能，并把保持律选成 MIT：落点仍是 ENABLED，只是停住时按 MIT 做速度阻尼
+    # （刚度为零）。从 STOP 出发必须走这一步：STOP 下 set_mode 回 busy，因为模式态
+    # 自己不会使能。
+    robot.enable(shidou.ControlMode.MIT)
+    # 再切 MIT 状态：保持律已经是 MIT，set_mode 只剩状态迁移，不再重复那段停驱动 →
+    # 写电机模式 → 重新使能的序列。切换排队到当前运动停稳后执行。
     robot.set_mode(shidou.ControlMode.MIT)
-    # 状态由 set_mode 回执后刷新，确认已进入 MIT。
+    # 打印状态，确认已在 MIT。
     print("fsm_state={}".format(robot.fsm_state))
 
     for motor_id in motors:
         if sweep_motor(robot, motor_id, current_position(state, motor_id)) != 0:
             return 1
 
-    # 回到 ENABLED；未停稳时 enable 自动重发。
-    robot.enable()
+    # 回到 ENABLED：同样带上 MIT 词元，停住时仍是速度阻尼。扫动刚结束时手臂可能
+    # 还在动，机器人回 rejected_moving，enable 自动重发，停稳后落到 ENABLED。
+    robot.enable(shidou.ControlMode.MIT)
     # 打印最终状态，确认回到 ENABLED。
     print("fsm_state={}".format(robot.fsm_state))
     return 0

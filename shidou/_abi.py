@@ -26,11 +26,12 @@ import sys
 # carries the model name the get_state reply may append after its statistics.
 # 5: and the body classes it may append after that. 6: ControlMode is
 # mit / csp / pp and the trajectory entry point is gone. 7: shidou_enable_mode
-# carries a mode token on the enable edge, beside the unchanged shidou_enable;
-# the robot does not read the field, so both land in ENABLED. 8: ShidouState
-# also carries the per-motor control mode and the readback confidence the
-# get_state reply may append after body_info.
-ABI_VERSION = 8
+# carries a mode token on the enable edge, beside the unchanged shidou_enable.
+# 8: ShidouState also carries the per-motor control mode and the readback
+# confidence the get_state reply may append after body_info. 9: the three
+# joint target structs carry a leading sequence field. 10: shidou_enable_mode
+# selects the control law ENABLED holds with (gated like shidou_set_mode).
+ABI_VERSION = 10
 
 # The name the build stages next to these modules: MSVC keeps its default
 # output name for a shared library (no lib prefix), the same convention as the
@@ -173,6 +174,7 @@ class ShidouConfig(ctypes.Structure):
 class ShidouMitTarget(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_size_t),
+        ("sequence", ctypes.c_uint32),
         ("motor_ids", ctypes.POINTER(ctypes.c_uint32)),
         ("motor_ids_len", ctypes.c_size_t),
         ("positions", ctypes.POINTER(ctypes.c_double)),
@@ -191,6 +193,7 @@ class ShidouMitTarget(ctypes.Structure):
 class ShidouCspTarget(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_size_t),
+        ("sequence", ctypes.c_uint32),
         ("motor_ids", ctypes.POINTER(ctypes.c_uint32)),
         ("motor_ids_len", ctypes.c_size_t),
         ("positions", ctypes.POINTER(ctypes.c_double)),
@@ -205,6 +208,7 @@ class ShidouCspTarget(ctypes.Structure):
 class ShidouPositionTarget(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_size_t),
+        ("sequence", ctypes.c_uint32),
         ("motor_ids", ctypes.POINTER(ctypes.c_uint32)),
         ("motor_ids_len", ctypes.c_size_t),
         ("positions", ctypes.POINTER(ctypes.c_double)),

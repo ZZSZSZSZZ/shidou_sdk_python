@@ -3,7 +3,8 @@ name: release
 # Tag releases: validate the committed prebuilt payload on every platform it
 # ships for (each leg on the architecture and OS it ships, so the aarch64
 # object and the Windows DLLs are really loaded; the leg matrix lives in
-# ci.yml) by calling ci.yml, then attach archives of the tagged tree to the
+# ci.yml) by calling ci.yml, then attach the tagged tree archive as
+# shidou-sdk-python-<version>.tar.gz, with .sha256 and .sha512 files, to the
 # GitHub Release of the pushed tag.
 
 on:
@@ -48,25 +49,29 @@ jobs:
 
       - name: Archive tagged tree
         run: |
-          git archive --format=tar.gz -o shidou_sdk_python-$GITHUB_REF_NAME.tar.gz HEAD
-          git archive --format=zip -o shidou_sdk_python-$GITHUB_REF_NAME.zip HEAD
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          asset="shidou-sdk-python-${version}.tar.gz"
+          git archive --format=tar.gz -o "$asset" HEAD
+          sha256sum "$asset" > "$asset.sha256"
+          sha512sum "$asset" > "$asset.sha512"
 
       # A re-pushed tag (the fix path for a bad tree) reaches this step with
       # the release already present, and create would then fail on it;
-      # refreshing the archives in place keeps the release equal to the tag.
+      # refreshing the assets in place keeps the release equal to the tag.
       - name: Create or refresh the release with tree archives
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          version="${GITHUB_REF_NAME#v}"
+          asset="shidou-sdk-python-${version}.tar.gz"
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" \
-              "shidou_sdk_python-$GITHUB_REF_NAME.tar.gz" \
-              "shidou_sdk_python-$GITHUB_REF_NAME.zip" \
+              "$asset" "$asset.sha256" "$asset.sha512" \
               --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$GITHUB_REF_NAME" \
-              "shidou_sdk_python-$GITHUB_REF_NAME.tar.gz" \
-              "shidou_sdk_python-$GITHUB_REF_NAME.zip" \
+              "$asset" "$asset.sha256" "$asset.sha512" \
               --generate-notes --repo "$GITHUB_REPOSITORY"
           fi

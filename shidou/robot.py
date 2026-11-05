@@ -39,6 +39,12 @@ from ._abi import lib
 # program would have to re-register callbacks in a hot loop to notice.
 _RETAINED = []
 
+# The first description-asset fetch allocates this much. When the robot
+# reports a larger asset, the wrapper fetches again into a buffer of the
+# reported size: the C side only sees a caller-owned buffer and never caches
+# the response.
+_ASSET_BUFFER_BYTES = 1 << 20
+
 
 class ShidouError(RuntimeError):
     """An SDK operation failed; the message is the SDK's own error text."""
@@ -518,6 +524,45 @@ class Robot:
         """Current fsm_state as published by the robot ("" before the first)."""
         with self._lease() as handle:
             return _read_string_call(lib.shidou_fsm_state, handle)
+
+    @property
+    def robot_description(self):
+        """The robot's URDF text as published on robot_description.
+
+        Empty until the first sample and after set_namespace until the new
+        side publishes; the SDK keeps the newest sample only and does not
+        parse or validate it.
+        """
+        with self._lease() as handle:
+            return _read_string_call(lib.shidou_robot_description, handle)
+
+    def fetch_description_asset(self, uri, timeout_ms=-1):
+        """Fetches one asset of the description snapshot and returns its bytes.
+
+        The URI is passed to the robot verbatim: the SDK does not parse it,
+        and the endpoint owns its shape and its checks. Blocks up to
+        timeout_ms (< 0 uses the SDK default, 5 s) and raises ShidouError
+        with the SDK's message on failure. Every call is one round trip;
+        nothing is cached.
+        """
+        with self._lease() as handle:
+            capacity = _ASSET_BUFFER_BYTES
+            while True:
+                buf = (ctypes.c_ubyte * capacity)()
+                size = ctypes.c_size_t()
+                rc = lib.shidou_fetch_description_asset(
+                    handle, _encode(uri), timeout_ms, buf, capacity,
+                    ctypes.byref(size))
+                if rc == 0:
+                    return ctypes.string_at(buf, size.value)
+                if rc != 2:
+                    raise ShidouError(self.last_error())
+                if size.value <= capacity:
+                    # A "too small" answer whose size fits the buffer would
+                    # repeat forever; report it as a broken reply instead.
+                    raise ShidouError("fetch_description_asset: the robot "
+                                      "reported a size that fits the buffer")
+                capacity = size.value
 
     # -- callbacks ---------------------------------------------------------
 

@@ -391,6 +391,14 @@ lib.shidou_feedback_seq.restype = ctypes.c_uint64
 lib.shidou_fsm_state.argtypes = [HANDLE, ctypes.c_char_p, ctypes.c_size_t]
 lib.shidou_fsm_state.restype = ctypes.c_longlong
 
+lib.shidou_robot_description.argtypes = [HANDLE, ctypes.c_char_p, ctypes.c_size_t]
+lib.shidou_robot_description.restype = ctypes.c_longlong
+
+lib.shidou_fetch_description_asset.argtypes = [
+    HANDLE, ctypes.c_char_p, ctypes.c_longlong,
+    ctypes.POINTER(ctypes.c_ubyte), ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+lib.shidou_fetch_description_asset.restype = ctypes.c_int
+
 lib.shidou_set_feedback_callback.argtypes = [HANDLE, FEEDBACK_CALLBACK, ctypes.c_void_p]
 lib.shidou_set_feedback_callback.restype = ctypes.c_int
 

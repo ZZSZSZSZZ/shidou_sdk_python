@@ -128,6 +128,18 @@ jobs:
           assert robot.last_feedback() is None
           assert robot.feedback_age_ms == -1.0 and robot.feedback_seq == 0
           assert robot.fsm_state == ""
+          assert robot.robot_description == "", \
+              "robot_description is not empty without a publisher"
+          try:
+              robot.fetch_description_asset(
+                  "package://robot_description/meshes/arm/left_link_1.stl",
+                  timeout_ms=200)
+          except shidou.ShidouError as error:
+              assert "get_asset" in str(error), \
+                  "fetch_description_asset error does not name the call: %s" % error
+          else:
+              raise AssertionError(
+                  "fetch_description_asset succeeded without a robot")
           assert not robot.send_mit(motor_ids=[1, 2], positions=[0.1]), \
               "arrays out of alignment were accepted"
           assert "positions" in robot.last_error()

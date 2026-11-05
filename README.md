@@ -139,9 +139,12 @@ robot.close()                                   # 释放该句柄打开的会话
 `set_mode` / `set_namespace` 阻塞、失败抛 `ShidouError`（`enable(mode)` 与 `enable()`
 落点相同：ENABLED；词元选停在原地时跑的控制律，臂型跑不了的律抛 `unsupported_mode`
 回执；`set_mode` 是进模式态的唯一路径，等运动停稳后执行）；遥测是
-`last_feedback()` 与 `feedback_age_ms` / `feedback_seq` / `fsm_state` 快照；
-回调是 `set_feedback_callback` / `set_fsm_callback` / `set_stale_callback`（传 `None`
-注销）。`Config` 的字段传 `None` 表示沿用 SDK 默认值。
+`last_feedback()` 与 `feedback_age_ms` / `feedback_seq` / `fsm_state` 快照；描述快照是
+`robot_description`——机器人发布在 `robot_description` 上的 URDF 原文，只留最新一份、
+不做解析，未收到样本（或切换 namespace 后新前缀尚未发布）时为空字符串；取单件
+资产用 `fetch_description_asset`（URI 原样转交，成功返回 `bytes`，失败抛
+`ShidouError`，不缓存）；回调是 `set_feedback_callback` / `set_fsm_callback` /
+`set_stale_callback`（传 `None` 注销）。`Config` 的字段传 `None` 表示沿用 SDK 默认值。
 
 回调在 zenoh 会话线程上触发，禁止阻塞（ctypes 进入回调时自动取 GIL，可以正常写 Python）：
 
@@ -185,7 +188,8 @@ robot.set_stale_callback(lambda age_ms: print("stale", age_ms), threshold_ms=100
 - `send_*` 的数组要和 `motor_ids` 逐位对齐，可选数组要么省略、要么等长
 - `get_state()` 与 `last_feedback()` 的电机顺序**可以不同**（真机实测一个给 `[14, 1, …,
   13]`、另一个给 `[1, 2, …, 14]`），跨来源一律按 `motor_ids` 对齐
-- 版本对应 tag；Release 页提供该版本树的 tar.gz / zip 归档
+- 版本对应 tag；Release 页提供该版本树的 `shidou-sdk-python-<version>.tar.gz` 归档，
+  以及 `.sha256` / `.sha512` 校验和文件
 
 ## 许可
 

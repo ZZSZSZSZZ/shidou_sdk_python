@@ -31,7 +31,11 @@ import sys
 # confidence the get_state reply may append after body_info. 9: the three
 # joint target structs carry a leading sequence field. 10: shidou_enable_mode
 # selects the control law ENABLED holds with (gated like shidou_set_mode).
-ABI_VERSION = 10
+# 11: ShidouBodyTarget drops max_currents, matching the robot's 3.5.8
+# BodyTarget field set. 12: ShidouWheelTarget / ShidouPushrodTarget and their
+# shidou_send_wheels / shidou_send_pushrod entry points (the split body
+# topics beside shidou_send_body).
+ABI_VERSION = 12
 
 # The name the build stages next to these modules: MSVC keeps its default
 # output name for a shared library (no lib prefix), the same convention as the
@@ -243,9 +247,27 @@ class ShidouBodyTarget(ctypes.Structure):
         ("wheel_ids_len", ctypes.c_size_t),
         ("velocities", ctypes.POINTER(ctypes.c_double)),
         ("velocities_len", ctypes.c_size_t),
-        ("max_currents", ctypes.POINTER(ctypes.c_double)),
-        ("max_currents_len", ctypes.c_size_t),
         ("pushrod_id", ctypes.c_uint32),
+        ("position", ctypes.c_double),
+        ("velocity", ctypes.c_double),
+        ("acceleration", ctypes.c_double),
+    ]
+
+
+class ShidouWheelTarget(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_size_t),
+        ("ids", ctypes.POINTER(ctypes.c_uint32)),
+        ("ids_len", ctypes.c_size_t),
+        ("velocities", ctypes.POINTER(ctypes.c_double)),
+        ("velocities_len", ctypes.c_size_t),
+    ]
+
+
+class ShidouPushrodTarget(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_size_t),
+        ("id", ctypes.c_uint32),
         ("position", ctypes.c_double),
         ("velocity", ctypes.c_double),
         ("acceleration", ctypes.c_double),
@@ -379,6 +401,12 @@ lib.shidou_send_gripper.restype = ctypes.c_int
 lib.shidou_send_body.argtypes = [HANDLE, ctypes.POINTER(ShidouBodyTarget)]
 lib.shidou_send_body.restype = ctypes.c_int
 
+lib.shidou_send_wheels.argtypes = [HANDLE, ctypes.POINTER(ShidouWheelTarget)]
+lib.shidou_send_wheels.restype = ctypes.c_int
+
+lib.shidou_send_pushrod.argtypes = [HANDLE, ctypes.POINTER(ShidouPushrodTarget)]
+lib.shidou_send_pushrod.restype = ctypes.c_int
+
 lib.shidou_last_feedback.argtypes = [HANDLE, ctypes.POINTER(ShidouFeedback)]
 lib.shidou_last_feedback.restype = ctypes.c_int
 
@@ -468,6 +496,8 @@ _STRUCTS = (
     ("shidou_position_target_t", ShidouPositionTarget),
     ("shidou_gripper_target_t", ShidouGripperTarget),
     ("shidou_body_target_t", ShidouBodyTarget),
+    ("shidou_wheel_target_t", ShidouWheelTarget),
+    ("shidou_pushrod_target_t", ShidouPushrodTarget),
     ("shidou_state_t", ShidouState),
     ("shidou_feedback_t", ShidouFeedback),
 )

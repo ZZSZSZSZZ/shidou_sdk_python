@@ -53,10 +53,10 @@ class ShidouError(RuntimeError):
 class ControlMode(enum.IntEnum):
     """Control modes, each with an FSM state of the same name.
 
-    A mode state is entered with set_mode(), which the robot queues until the
-    current motion settles; it works from ENABLED or another mode state, and
+    A mode state is entered with set_mode(), which the robot's control thread
+    applies on its next tick; it works from ENABLED or another mode state, and
     from STOP only after enable(). enable(mode) does not switch the mode: it
-    lands in ENABLED with that law holding in place, so a following
+    lands in ENABLED with that law holding the entry pose, so a following
     set_mode(mode) only changes state. Every state accepts only its own mode's
     targets: MIT targets in MIT, CSP targets in CSP, position targets in PP.
     Sending a target never switches the mode.
@@ -349,8 +349,11 @@ class Robot:
         token is gated like set_mode's: a law this arm cannot run raises
         ShidouError with the robot's unsupported_mode receipt. While a mode
         state is still moving, an enable is answered rejected_moving and the
-        SDK resends until the timeout. timeout_ms < 0 uses the SDK default
-        (5 s).
+        SDK resends until the timeout. Feedback admission: when any registered
+        arm motor has been silent for 500 ms (or reports communication loss),
+        the robot answers busy naming the motors, and the call raises without
+        resending - confirm the arm's power and cabling, then retry.
+        timeout_ms < 0 uses the SDK default (5 s).
         """
         if mode is None:
             rc = self._call(lib.shidou_enable, timeout_ms)
@@ -368,12 +371,11 @@ class Robot:
     def set_mode(self, mode, timeout_ms=-1):
         """Switches the control mode and waits for its state.
 
-        The robot queues the switch until the current motion settles. The
-        switch stops the drives, writes their control mode and re-enables
-        them (a drive only accepts a new mode while disabled), so the arm
-        briefly loses torque. In STOP it answers busy: this call never
-        enables the arm - call enable() first. timeout_ms < 0 uses the SDK
-        default (10 s).
+        The robot's control thread applies the switch on its next tick. It
+        writes the drives' control mode and re-enables them (a drive only
+        accepts a new mode while disabled), so the arm briefly loses torque.
+        In STOP it answers busy: this call never enables the arm - call
+        enable() first. timeout_ms < 0 uses the SDK default (10 s).
         """
         rc = self._call(lib.shidou_set_mode, int(mode), timeout_ms)
         if rc != 0:
@@ -457,27 +459,59 @@ class Robot:
         target.kds = extra
         return self._call(lib.shidou_send_gripper, ctypes.byref(target)) == 0
 
-    def send_body(self, wheel_ids=None, velocities=None, max_currents=None,
+    def send_body(self, wheel_ids=None, velocities=None,
                   pushrod_id=0, position=0.0, velocity=0.0, acceleration=0.0):
         """Streams one body target (hub wheels and/or the pushrod).
 
         Wheel arrays are optional: a frame may carry only a pushrod target
-        (pushrod_id != 0). pushrod_id 0 means "no pushrod target in this
-        frame". max_currents may be shorter than wheel_ids - the robot
-        applies its device default to the rest.
+        (pushrod_id != 0). Empty wheel arrays mean "leave the wheels alone":
+        the previous target stays and the 500 ms dead man is not refreshed.
+        pushrod_id 0 means "no pushrod target in this frame".
         """
         target = _abi.new(_abi.ShidouBodyTarget)
         ids, target.wheel_ids_len = _abi.array(wheel_ids, ctypes.c_uint32)
         target.wheel_ids = ids
         values, target.velocities_len = _abi.array(velocities, ctypes.c_double)
         target.velocities = values
-        extra, target.max_currents_len = _abi.array(max_currents, ctypes.c_double)
-        target.max_currents = extra
         target.pushrod_id = pushrod_id
         target.position = position
         target.velocity = velocity
         target.acceleration = acceleration
         return self._call(lib.shidou_send_body, ctypes.byref(target)) == 0
+
+    def send_wheels(self, ids, velocities):
+        """Streams one wheel target on the split target_wheels topic.
+
+        ids and velocities are index-aligned; they must have the same length
+        and be non-empty (the robot rejects the whole frame on a mismatch).
+        The wheels act in the three mode states only, and the robot zeroes
+        them after 500 ms without a new frame, so a moving wheel target has to
+        be repeated. Do not drive the wheels through both this and send_body
+        at once: each body domain is last-write-wins on the robot.
+        """
+        target = _abi.new(_abi.ShidouWheelTarget)
+        wheel_ids, target.ids_len = _abi.array(ids, ctypes.c_uint32)
+        target.ids = wheel_ids
+        values, target.velocities_len = _abi.array(velocities, ctypes.c_double)
+        target.velocities = values
+        return self._call(lib.shidou_send_wheels, ctypes.byref(target)) == 0
+
+    def send_pushrod(self, motor_id, position, velocity=0.0, acceleration=0.0):
+        """Streams one pushrod position target on the split target_pushrod topic.
+
+        motor_id 0 is rejected: on the wire it means "no target this frame",
+        which would make the split frame a no-op. The target latches - the
+        drive's position loop holds it without repeat frames - and it acts in
+        ENABLED and the three mode states (dropped in STOP). Do not drive the
+        pushrod through both this and send_body at once: each body domain is
+        last-write-wins on the robot.
+        """
+        target = _abi.new(_abi.ShidouPushrodTarget)
+        target.id = motor_id
+        target.position = position
+        target.velocity = velocity
+        target.acceleration = acceleration
+        return self._call(lib.shidou_send_pushrod, ctypes.byref(target)) == 0
 
     # -- telemetry ---------------------------------------------------------
 

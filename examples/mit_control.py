@@ -112,8 +112,8 @@ def sweep_joints(robot):
     # （刚度为零）。从 STOP 出发必须走这一步：STOP 下 set_mode 回 busy，因为模式态
     # 自己不会使能。
     robot.enable(shidou.ControlMode.MIT)
-    # 再切 MIT 状态：保持律已经是 MIT，set_mode 只剩状态迁移，不再重复那段停驱动 →
-    # 写电机模式 → 重新使能的序列。切换排队到当前运动停稳后执行。
+    # 再切 MIT 状态：保持律已经是 MIT，set_mode 只剩状态迁移，不再补使能。切换受理后
+    # 下一拍就地执行，不等运动停稳。
     robot.set_mode(shidou.ControlMode.MIT)
     # 打印状态，确认已在 MIT。
     print("fsm_state={}".format(robot.fsm_state))

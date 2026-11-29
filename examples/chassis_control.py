@@ -13,7 +13,6 @@ import shidou
 
 PERIOD_S = 0.01        # 目标下发周期：10 ms = 100 Hz
 WHEEL_IDS = [18, 19]   # 轮毂电机号（示例值，按实机核对）
-MAX_CURRENT = 5.0      # 每轮电流上限 A（示例值）
 SPEED = 0.5            # 轮速幅值 rad/s（示例值）
 
 # 动作段：(标签, 目标速度 rad/s, 保持时长 s)。
@@ -25,10 +24,9 @@ SEGMENTS = [
 
 
 def send_wheels(robot, speed):
-    """下发一帧轮速（rad/s）：各轮同速、电流上限取示例值；顶杆字段留空 = 本帧不动顶杆。"""
+    """下发一帧轮速（rad/s）：各轮同速；顶杆字段留空 = 本帧不动顶杆。"""
     return robot.send_body(wheel_ids=WHEEL_IDS,
-                           velocities=[speed] * len(WHEEL_IDS),
-                           max_currents=[MAX_CURRENT] * len(WHEEL_IDS))
+                           velocities=[speed] * len(WHEEL_IDS))
 
 
 def publish_loop(robot, speed, seconds):

@@ -101,13 +101,15 @@ python3 examples/get_state.py 192.168.168.168:7447 robot168
 - `chassis_control` 在段内按固定周期持续下发轮速：机器人侧 500 ms 收不到新消息就把轮速归零，
   发一帧就等不会产生运动。
 - 关节目标只在对应的模式态（MIT / CSP / PP）生效，目标不会切换模式；模式切换只能经
-  机器人端的 `run_command` 服务，且进入模式态只有 `set_mode(mode)` 一条路：它排队到
-  当前运动停稳后执行，执行时机器人先停驱动、写电机模式、再重新使能，机械臂短暂失去
-  力矩。`enable(mode)` 不是进模式态的捷径——落点恒为 ENABLED，词元选的是停在原地时
-  跑的控制律（mit 速度阻尼，csp / pp 由驱动位置闭环按实测位置保持）；先 `enable(mode)`
-  再 `set_mode(mode)` 时切换只剩状态迁移，不走那段失能序列。STOP 下 `set_mode` 回
+  机器人端的 `run_command` 服务，且进入模式态只有 `set_mode(mode)` 一条路：它受理后由
+  控制线程下一拍就地执行，换律带一次写电机模式 → 重新使能，机械臂短暂失去力矩。
+  `enable(mode)` 不是进模式态的捷径——落点恒为 ENABLED，词元选的是停在原地时跑的控制律
+  （mit 速度阻尼，csp / pp 锁存进入时的位姿）；先 `enable(mode)` 再 `set_mode(mode)`
+  时切换只剩状态迁移，不再补使能。STOP 下 `set_mode` 回
   `busy`，所以从 STOP 或 ENABLED 进模式态是两步：先 `enable()`（可带同一个词元），
-  再 `set_mode(mode)`。能力按臂型裁剪：
+  再 `set_mode(mode)`。臂反馈不新鲜（在册臂电机 500 ms 无帧或通信丢失）时
+  `enable` 回 `busy` 并点名电机——这不是可重发的 `rejected_moving`，确认手臂
+  供电与连线后重试。能力按臂型裁剪：
   灵足支持 mit / csp / pp，EYOU 支持 csp / pp，不支持的模式会被拒绝（`unsupported_mode`，
   `set_mode` 与带同名词元的 `enable` 都过这道门）。
   `pp_control` 用的 PP 两族臂都支持（`mit_control` 只适用于灵足臂）。
@@ -135,10 +137,11 @@ robot.close()                                   # 释放该句柄打开的会话
 ```
 
 接口与 C++ SDK 同名同义：`send_mit` / `send_csp` / `send_position` / `send_gripper` /
-`send_body` 非阻塞、线程安全、返回 `True/False`；`enable` / `enable(mode)` / `stop` /
+`send_body` / `send_wheels` / `send_pushrod` 非阻塞、线程安全、返回 `True/False`；
+`enable` / `enable(mode)` / `stop` /
 `set_mode` / `set_namespace` 阻塞、失败抛 `ShidouError`（`enable(mode)` 与 `enable()`
 落点相同：ENABLED；词元选停在原地时跑的控制律，臂型跑不了的律抛 `unsupported_mode`
-回执；`set_mode` 是进模式态的唯一路径，等运动停稳后执行）；遥测是
+回执；`set_mode` 是进模式态的唯一路径，受理后下一拍就地执行）；遥测是
 `last_feedback()` 与 `feedback_age_ms` / `feedback_seq` / `fsm_state` 快照；描述快照是
 `robot_description`——机器人发布在 `robot_description` 上的 URDF 原文，只留最新一份、
 不做解析，未收到样本（或切换 namespace 后新前缀尚未发布）时为空字符串；取单件
@@ -162,6 +165,13 @@ robot.set_stale_callback(lambda age_ms: print("stale", age_ms), threshold_ms=100
   `sequence` 参数留 0 时由 SDK 自动逐帧编号，机器人据此丢弃乱序迟到的旧帧；自行传非零
   值时原样发出——该值必须逐帧递增，且一个话题只应有一个发布者。序号在目标帧首，帧比
   3.5.1 及更早的机器人多 4 字节，两端不能混用同一目标话题
+- 身体目标 `send_body` 的载荷自本版本起去掉 `max_currents` 序列（ABI 11）：上一代
+  载荷（ABI 10，含已发布的 v2.5.0）与 3.5.8 及更新的机器人不能混用 `target_body`，
+  帧会整体错位；本载荷发给 3.5.7 及更早的机器人同样错位
+- 身体目标也可经拆分话题下发：`send_wheels(ids, velocities)`（`target_wheels`，轮速；
+  两列须等长且非空）与 `send_pushrod(motor_id, position, ...)`（`target_pushrod`，
+  顶杆位置；`motor_id` 不能为 0），3.5.8 起的机器人订阅；复合的 `send_body` 仍在。
+  同一个身体域不要同时用两种形式驱动（机器人按域 last-write-wins，混发会静默打架）
 - 预编译库由 GitHub Actions 流水线构建：Linux 两条（Ubuntu 22.04，glibc ≥ 2.35）；
   Windows 两条，工具集基线不同——x64 在 windows-latest 用 VS2022（v143）构建，
   ARM64 在 windows-11-arm 原生构建，该镜像只有 VS2026 / MSVC 14.51（无 VS2022
